@@ -355,7 +355,7 @@ src/mcmaster/_parse.py    parsers for search, grid, item and pricing payloads
 src/mcmaster/models.py    dataclasses returned to callers
 src/mcmaster/cli.py       the mcm command
 tests/                    offline fixture tests + live smoke tests
-.claude/skills/mcmaster/  agent skill describing how to use the tool
+.agents/skills/mcmaster/  agent skill describing how to use the tool
 ```
 
 ## Legal
