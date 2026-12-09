@@ -144,13 +144,14 @@ def search(
         + (f", showing {len(results.listings)}" if len(results.listings) != results.total else "")
     )
     if len(results.families) > 1:
-        others = ", ".join(
+        others = [
             f"{family.title} ({family.product_count:,})"
             for family in results.families
             if family.title != results.product_family
-        )
+        ]
         if others:
-            console.print(f"[dim]other families: {others}  (--family to switch)[/dim]")
+            more = " …" if len(others) > 4 else ""
+            console.print(f"[dim]other families: {', '.join(others[:4])}{more}  (--family)[/dim]")
     _print_listings(results.listings)
 
 
