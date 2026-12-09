@@ -27,6 +27,10 @@ DEFAULT_UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
+#: Status codes Akamai's bot manager answers with when it rejects a session.
+#: ``410`` ("This page has expired") shows up once the sensor cookies go stale,
+#: and is not a "part not found" — so treat it like 401/403 and refresh.
+SESSION_REJECTED = (401, 403, 410)
 
 
 def _client_hints(user_agent: str) -> Dict[str, str]:
@@ -220,7 +224,7 @@ class Session:
                 self._refreshes = 0
                 return response
 
-            if response.status_code in (401, 403):
+            if response.status_code in SESSION_REJECTED:
                 last_error = f"HTTP {response.status_code}"
                 response.close()
                 if self.auto_refresh and refreshes_used < 2:
@@ -274,7 +278,7 @@ class Session:
                         tmp.replace(destination)
                         self._refreshes = 0
                         return destination
-                    if response.status_code in (401, 403) and self.auto_refresh and refreshes_used < 2:
+                    if response.status_code in SESSION_REJECTED and self.auto_refresh and refreshes_used < 2:
                         refreshes_used += 1
                         self.refresh()
                         time.sleep(1.0 + refreshes_used)
