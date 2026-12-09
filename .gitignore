@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
+# Downloaded artifacts
+models/
+images/
+*.step
+*.stp
+*.iges
+*.igs
+*.x_t
+*.sat
+*.sldprt
+*.slddrw
+*.dxf
+*.dwg
+*.edrw
+
+# Local session snapshots
+session.json
+*.session.json
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
