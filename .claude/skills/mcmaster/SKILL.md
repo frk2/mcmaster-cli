@@ -1,0 +1,161 @@
+---
+name: mcmaster
+description: Look up McMaster-Carr parts, specs, package/unit pricing, quantity breaks, delivery estimates, product images and CAD files (STEP, simplified STEP, IGES, SAT, Parasolid, SolidWorks, DXF, DWG, PDF) with the local `mcm` CLI or the `mcmaster` Python package. Use this skill whenever a task involves McMaster-Carr part numbers (like 91290A115), fastener or component sourcing, comparing catalog prices, filling a BOM with real McMaster parts, or getting STEP models for CAD work — even when the user only says something like "find me a 1/4-20 socket head cap screw", "how much is this screw", or "download the CAD for these parts".
+---
+
+# McMaster-Carr parts, pricing and CAD
+
+`mcm` turns McMaster-Carr's catalog into data: search a family, filter on any spec, read package
+prices and quantity breaks, and download images or CAD files. It handles the site's bot check with a
+cached headless-browser session, then speaks plain HTTP.
+
+Default repo location: `~/Code/mcmastercli` (override with `$MCMASTER_REPO`).
+
+## Check the tool before anything else
+
+```bash
+command -v mcm || ls "${MCMASTER_REPO:-$HOME/Code/mcmastercli}/.venv/bin/mcm"
+mcm version
+```
+
+If it is missing, install it once (uv keeps it out of the system Python):
+
+```bash
+cd "${MCMASTER_REPO:-$HOME/Code/mcmastercli}"
+uv tool install --editable . --with playwright
+mcm auth
+```
+
+`mcm auth` opens headless Chrome for a few seconds and caches a session in
+`~/.cache/mcmaster/session.json`. It is idempotent; run it only if a command fails with
+`SessionError` or `AuthenticationError`. If the tool is only in the project venv, use
+`"${MCMASTER_REPO:-$HOME/Code/mcmastercli}/.venv/bin/mcm"` or activate `.venv` first.
+
+## Command reference
+
+```bash
+mcm search QUERY... [flags]     # list parts
+mcm item PART...                # full detail for part numbers or URLs
+mcm cad  PART... -o DIR [-f FMT]  # download CAD
+mcm image PART... -o DIR        # download images
+mcm --json ...                  # machine-readable output (global, before the command)
+```
+
+Search flags that matter:
+
+| Flag | Use it for |
+| --- | --- |
+| `-n/--limit N`, `--offset N` | how many rows to show |
+| `--filter "Column=Value"` | narrow by any spec column; repeatable, case-insensitive substring |
+| `--sort price\|price-desc\|part\|COLUMN` | cheapest first, etc. |
+| `--family NAME` | pick another product family when a query spans several |
+| `-d/--details N` + `--stock` | add unit price, breaks, stock, images, CAD for the first N rows |
+| `--csv FILE` | hand a spreadsheet to the user |
+
+`mcm cad -f` accepts `step` (default), `step-simplified`, `iges`, `sat`, `parasolid`/`x_t`,
+`solidworks`/`sldprt`, `pdf-3d`, `dxf`, `dwg`, `edrw`, `pdf`, `solidworks-2d`/`slddrw`, and `--all`
+for every format.
+
+## Workflow
+
+1. **Search broad, then narrow.** Start with the product words the user used. Add `--filter` per
+   constraint ("Thread Size=1/4-20", "Lg.=1", "Material=18-8") rather than stuffing everything into
+   one query — the filters map to the catalog's own spec columns and are far more precise.
+2. **Confirm the exact part before quoting or downloading.** `mcm item <part>` prints the title,
+   specs, price basis, breaks and stock. A part number that does not exist returns `NotFound`.
+3. **Quote with the price basis.** Listings are priced per package. Use `price_text` verbatim
+   (`$13.23 per pack of 100`) or `price` + `package_quantity`, never a bare number.
+4. **Download files only after the part is confirmed**, into a directory the user named or a
+   sensible one (`models/`, `images/`). Report the paths and sizes.
+
+Prefer `--json` whenever you need to compute, compare or filter in code; prefer the human table when
+the user is just reading. The two combine well:
+
+```bash
+mcm --json search "socket head cap screw" --filter "Thread Size=M3" --sort price -n 20 \
+  | jq -r '.listings[] | [.part_number, .price_text, .specs["Lg."]] | @tsv'
+```
+
+## Recipes
+
+**Find something that meets constraints**
+
+```bash
+mcm search "socket head cap screw" --filter "Thread Size=1/4-20" --filter "Lg.=1" --sort price -n 8
+```
+
+If the family is wrong (steel vs stainless vs low-profile), the header prints the alternatives; rerun
+with `--family stainless`.
+
+**Price one or many part numbers**
+
+```bash
+mcm item 91290A115 92196A102
+mcm --json item 91290A115 92196A102 | jq '.[] | {part_number, price_text, stock}'
+```
+
+**Pull STEP files for a BOM**
+
+```bash
+mcm cad 91290A115 92196A102 6389K11 -o models          # one file each
+mcm cad 91290A115 --all -o models/all                  # every format
+```
+
+**Get an image into a document**
+
+```bash
+mcm image 91290A115 -o images        # images/91290A115.png
+mcm image 91290A115 --url            # just print URLs
+```
+
+**Compare two families on the same spec**
+
+```bash
+mcm search "socket head cap screw" --family stainless --filter "Thread Size=M3" -n 5
+mcm search "socket head cap screw" --family steel    --filter "Thread Size=M3" -n 5
+```
+
+## Reading results correctly
+
+`--json` gives `{query, total, product_family, families, listings[]}` for search and an array of
+items for `item`. Key fields:
+
+- `listing.part_number`, `listing.specs` (dict of the grid's columns), `listing.price`,
+  `listing.price_text`, `listing.package_quantity`, `listing.unit_price`, `listing.unit`
+- `item.title`, `item.description`, `item.specs` (real names: `Material`, `Thread Size`, `Finish`),
+  `item.price_breaks` (`[{quantity: "1-24 Each", price: 8.18}]`), `item.stock`,
+  `item.images[]`, `item.cad_files[]` (`name`, `extension`, `simplified`, `url`)
+- `search.total` is the full family count; `listings` is only what you asked to see.
+
+Three traps:
+
+1. **`group_1` / `pack` columns.** In merged tables McMaster only exposes placeholder column names,
+   so material/finish may appear as `group_1` and pack size as `pack`. The values are correct; for
+   authoritative names always read `item.specs`.
+2. **Package vs each.** `unit_price` is `price / package_quantity`; use it for per-piece comparisons,
+   but quote the package price the user will actually pay.
+3. **One family per search.** `search.total` covers the selected family, not every family the words
+   matched. Say so if the user expects a global count.
+
+## Errors and what to do
+
+| Error | Action |
+| --- | --- |
+| `AuthenticationError` (HTTP 403) | wait ~60s, then `mcm auth --refresh`; if it persists, try `mcm --headed auth --refresh` |
+| `SessionError` | Playwright or a browser is missing: `pip install playwright` and install Chrome/Chromium |
+| `NoResults` | query too broad or not a catalog term; add material/size words, or use a part number |
+| `NotFound` | the part number is wrong or discontinued; search for it instead of guessing |
+| `DownloadError` | retry once; if it still fails, report the file that failed rather than skipping silently |
+
+Never invent a part number, price or spec. If the lookup fails or the catalog has nothing that
+matches, say that plainly and offer the closest matches you did find.
+
+## House rules
+
+- Keep the default 1 second between requests (`--min-interval`). Bulk jobs of more than ~20 parts take
+  a while: run them once, save the output, and reuse it rather than re-querying.
+- Downloaded files go to the directory the user chose; do not delete or overwrite existing files
+  without `--overwrite` and a reason.
+- This is a personal quoting/CAD tool against an unofficial API. Do not build bulk scrapes of the
+  catalog or redistribute the data.
+- The tool cannot place orders, see account-specific pricing, or promise lead times — say so if asked.
