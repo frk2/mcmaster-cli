@@ -58,9 +58,11 @@ for every format.
 
 ## Workflow
 
-1. **Search broad, then narrow.** Start with the product words the user used. Add `--filter` per
-   constraint ("Thread Size=1/4-20", "Lg.=1", "Material=18-8") rather than stuffing everything into
-   one query — the filters map to the catalog's own spec columns and are far more precise.
+1. **Search broad, then narrow.** Start with the product words the user used. Broad one-word queries
+   ("screws", "bearings") are fine: the client walks category → family → variant automatically until
+   it reaches a grid. Add `--filter` per constraint ("Thread Size=1/4-20", "Lg.=1", "Material=18-8")
+   rather than stuffing everything into one query — the filters map to the catalog's own spec columns
+   and are far more precise.
 2. **Confirm the exact part before quoting or downloading.** `mcm item <part>` prints the title,
    specs, price basis, breaks and stock. A part number that does not exist returns `NotFound`.
 3. **Quote with the price basis.** Listings are priced per package. Use `price_text` verbatim

@@ -307,13 +307,16 @@ tool calls the same JSON endpoints the app calls:
 4. A `403` from the bot check triggers an automatic session refresh and retry (twice), so a
    session that goes bad mid-run heals itself.
 
-A search makes two requests (family tiles, then the grid); an item makes two or three; each CAD file
-is one download.
+A search makes two requests for a narrow query, and up to four for a broad one (category, family,
+grid); an item makes two or three; each CAD file is one download.
 
 ## Limits and quirks
 
 - **One family per search.** McMaster's own search lands on a family (e.g. "Steel Socket Head
   Screws"). `results.families` lists the rest; switch with `--family` / `family=`.
+- **Broad queries are walked for you.** A one-word query like `screws` lands on a category page; the
+  client follows category → family → variant until it reaches a result grid, so it returns parts
+  instead of nothing. `--family` matches at any of those levels ("hex head", "stainless", …).
 - **Generic column names in merged tables.** When a family defines a stacked attribute, the payload
   only contains a placeholder name (`GS 1 - Base`). Those columns appear as `group_1`, `pack`, ….
   Values are correct, and `item()` always gives the real spec names (`Material`, `Finish`, …).

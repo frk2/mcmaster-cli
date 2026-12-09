@@ -147,13 +147,14 @@ class Item(Serializable):
 
 @dataclass
 class Family(Serializable):
-    """A product-family card, e.g. ``Steel Socket Head Screws``."""
+    """A product-family card or an outline entry, e.g. ``Steel Socket Head Screws``."""
 
     title: str = ""
     product_count: int = 0
     family_id: str = ""
     attr_ids: List[str] = field(default_factory=list)
     value_ids: List[str] = field(default_factory=list)
+    kind: str = ""  #: ``ORGANIZING`` (family card) or ``PRODUCT_OUTLINE`` (category list)
 
 
 @dataclass

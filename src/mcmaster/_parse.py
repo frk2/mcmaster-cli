@@ -179,26 +179,33 @@ def pick_table(payload: Any) -> Optional[Dict[str, Any]]:
 
 
 def find_tiles(payload: Any) -> List["models.Family"]:
-    """The family cards ("organizing tiles") shown above a result grid."""
+    """Navigation tiles: family cards ("organizing") or category entries (outline)."""
     families: List["models.Family"] = []
     seen: set = set()
 
     def visit(node: Any) -> None:
         if isinstance(node, dict):
             navigation = node.get("NavigationData") or {}
-            if navigation.get("TileType") == "ORGANIZING" and node.get("Title"):
-                family_id = str(navigation.get("ProductFamilyId") or "")
+            tile_type = str(navigation.get("TileType") or "")
+            is_outline = tile_type.upper().startswith("PRODUCT_OUTLINE")
+            if (tile_type == "ORGANIZING" or is_outline) and node.get("Title"):
+                entry_id = str(
+                    navigation.get("ProductFamilyId")
+                    or navigation.get("ProductOutlineEntryId")
+                    or ""
+                )
                 title = str(node.get("Title") or "").strip()
-                key = (title, family_id)
+                key = (title, entry_id, tile_type)
                 if key not in seen:
                     seen.add(key)
                     families.append(
                         models.Family(
                             title=title,
                             product_count=int(node.get("ProductCount") or 0),
-                            family_id=family_id,
+                            family_id=entry_id,
                             attr_ids=[str(a) for a in navigation.get("ProductFamilyAttrIds") or []],
                             value_ids=[str(v) for v in navigation.get("AttrValueIds") or []],
+                            kind="PRODUCT_OUTLINE" if is_outline else "ORGANIZING",
                         )
                     )
             for value in node.values():

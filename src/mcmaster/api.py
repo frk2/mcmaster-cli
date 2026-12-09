@@ -58,6 +58,8 @@ CAD_FORMATS: Dict[str, tuple] = {
 }
 
 SEARCH_TERM_URL = BASE + "/products/?searchTerm={query}"
+#: How many category/family steps we will walk before giving up on a grid.
+NAVIGATION_HOPS = 3
 CONTENT_FEATURES = (
     "disabledraftpns,enableclosealternativescalculation,enableetorightclick,"
     "enablemnitpns,expdjrnyrtrk,mostlikelyproductsexpansion,retirelegacyimagedecider,"
@@ -157,36 +159,55 @@ class McMaster:
         search_name: str,
         family: Optional[str] = None,
     ):
-        """Fetch the product grid.
+        """Walk McMaster's navigation until a product grid comes back.
 
-        McMaster answers a search with a page of family tiles; the grid itself is
-        requested by replaying the search plus an ``ORGANIZINGTILE`` event.
+        A narrow search answers with a grid straight away; a broad one ("screws")
+        answers with category entries, then family cards, and only then a grid.
+        Each step replays the search plus the accumulated navigation events.
         """
         search_event = {
             "values": {"searchTerms": [result_id]},
             "selectionType": "SEARCH",
             "type": "SEARCHTERM",
         }
-        payload = self._content_webpart(result_id, search_name, [search_event])
-        tiles = find_tiles(payload)
-        if find_tables(payload):
-            return payload, None, tiles
+        events: List[Dict[str, Any]] = [search_event]
+        payload = self._content_webpart(result_id, search_name, events)
+        families: List[models.Family] = []
+        chosen: Optional[models.Family] = None
+        matched = False
+        used: set = set()
 
-        tile = pick_family(tiles, family)
-        if tile is None:
-            return payload, None, tiles
+        for _ in range(NAVIGATION_HOPS):
+            if find_tables(payload):
+                break
+            candidates = find_tiles(payload)
+            if not candidates:
+                break
+            families.extend(candidates)
 
-        tile_event = {
-            "values": {
-                "ProductFamilyId": tile.family_id,
-                "ProductFamilyAttrIds": tile.attr_ids,
-                "AttrValueIds": tile.value_ids,
-            },
-            "selectionType": "SELECTION",
-            "type": "ORGANIZINGTILE",
-        }
-        grouped = self._content_webpart(result_id, search_name, [search_event, tile_event])
-        return grouped, tile, tiles
+            tile = pick_family(candidates, family)
+            if tile is None:
+                tile = candidates[0]
+            elif family:
+                matched = True
+
+            key = (tile.kind, tile.family_id)
+            if key in used:
+                break
+            used.add(key)
+
+            events.append(_tile_event(tile))
+            payload = self._content_webpart(result_id, search_name, events)
+            chosen = tile
+
+        unique: List[models.Family] = []
+        seen: set = set()
+        for item in families:
+            key = (item.title, item.family_id, item.kind)
+            if key not in seen:
+                seen.add(key)
+                unique.append(item)
+        return payload, chosen, unique, matched
 
     def search(
         self,
@@ -252,8 +273,10 @@ class McMaster:
         if not answer.result_id:
             raise NoResults(query)
 
-        payload, tile, tiles = self._fetch_table(answer.result_id, answer.name or query, family)
-        if family and tile is None and tiles:
+        payload, tile, tiles, matched = self._fetch_table(
+            answer.result_id, answer.name or query, family
+        )
+        if family and tiles and not matched:
             available = ", ".join(f.title for f in tiles[:8])
             raise McMasterError(f"no product family matching {family!r} (available: {available})")
 
@@ -562,6 +585,25 @@ class McMaster:
 
 
 # --------------------------------------------------------------------------- helpers
+def _tile_event(tile: models.Family) -> Dict[str, Any]:
+    """The navigation event that selects a family card or a category entry."""
+    if tile.kind.upper().startswith("PRODUCT_OUTLINE"):
+        return {
+            "values": {"ProductOutlineEntryId": tile.family_id},
+            "selectionType": "SELECTION",
+            "type": "PRODUCTOUTLINETILE",
+        }
+    return {
+        "values": {
+            "ProductFamilyId": tile.family_id,
+            "ProductFamilyAttrIds": tile.attr_ids,
+            "AttrValueIds": tile.value_ids,
+        },
+        "selectionType": "SELECTION",
+        "type": "ORGANIZINGTILE",
+    }
+
+
 def _matches(listing: models.Listing, filters: Dict[str, str]) -> bool:
     for column, wanted in filters.items():
         value = ""

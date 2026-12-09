@@ -8,10 +8,12 @@ from mcmaster.api import (
     _cad_filename,
     _find_cad,
     _matches,
+    _tile_event,
     _variant_slug,
     from_url,
     sort_listings,
 )
+from mcmaster._parse import find_tables
 
 
 def cad(name, extension, simplified=False, dimension="3-D"):
@@ -102,6 +104,121 @@ def test_matches_filters():
     assert _matches(listing, {"thread size": "0.5"})
     assert not _matches(listing, {"Thread Size": "M4"})
     assert not _matches(listing, {"Material": "steel"})
+
+
+# --------------------------------------------------------------------------- navigation
+def _outline_payload(*families):
+    tiles = [
+        {
+            "NavigationData": {"TileType": "PRODUCT_OUTLINETILE", "ProductOutlineEntryId": entry_id},
+            "Title": title,
+            "ProductCount": count,
+        }
+        for title, entry_id, count in families
+    ]
+    return {"ChldWebParts": [{"Data": [{"Data": {"Groups": [{"Tiles": tiles}]}}]}]}
+
+
+def _organizing_payload(*families):
+    tiles = [
+        {
+            "NavigationData": {
+                "TileType": "ORGANIZING",
+                "ProductFamilyId": family_id,
+                "ProductFamilyAttrIds": ["1", "2"],
+                "AttrValueIds": ["3"],
+            },
+            "Title": title,
+            "ProductCount": count,
+        }
+        for title, family_id, count in families
+    ]
+    return {"ChldWebParts": [{"Data": [{"Data": {"Groups": [{"Tiles": tiles}]}}]}]}
+
+
+def test_tile_event_types():
+    outline = models.Family(title="Socket Head Screws", family_id="111", kind="PRODUCT_OUTLINE")
+    organizing = models.Family(title="Steel Socket Head Screws", family_id="222", kind="ORGANIZING", attr_ids=["1"])
+    assert _tile_event(outline) == {
+        "values": {"ProductOutlineEntryId": "111"},
+        "selectionType": "SELECTION",
+        "type": "PRODUCTOUTLINETILE",
+    }
+    event = _tile_event(organizing)
+    assert event["type"] == "ORGANIZINGTILE"
+    assert event["values"]["ProductFamilyId"] == "222"
+    assert event["values"]["ProductFamilyAttrIds"] == ["1"]
+
+
+def test_fetch_table_walks_category_then_family(table_payload):
+    """A broad query ("screws") needs three hops: category -> family -> grid."""
+    from mcmaster.api import McMaster
+
+    client = McMaster.__new__(McMaster)  # no session, no network
+    responses = [
+        _outline_payload(("Socket Head Screws", "111", 9000), ("Hex Head Screws", "112", 8000)),
+        _organizing_payload(
+            ("Steel Socket Head Screws", "111", 3587),
+            ("Stainless Steel Socket Head Screws", "111", 2676),
+        ),
+        table_payload,
+    ]
+    calls = []
+
+    def fake_webpart(result_id, name, events):
+        calls.append([event["type"] for event in events])
+        return responses.pop(0)
+
+    client._content_webpart = fake_webpart  # type: ignore[method-assign]
+    payload, tile, families, matched = client._fetch_table(1, "screws")
+
+    assert [c for c in calls] == [
+        ["SEARCHTERM"],
+        ["SEARCHTERM", "PRODUCTOUTLINETILE"],
+        ["SEARCHTERM", "PRODUCTOUTLINETILE", "ORGANIZINGTILE"],
+    ]
+    assert find_tables(payload)
+    assert tile is not None and tile.title == "Steel Socket Head Screws"
+    assert matched is False
+    assert families[0].title == "Socket Head Screws"
+    assert any(f.title == "Stainless Steel Socket Head Screws" for f in families)
+
+
+def test_fetch_table_honours_family_at_any_stage(table_payload):
+    from mcmaster.api import McMaster
+
+    client = McMaster.__new__(McMaster)
+    responses = [
+        _outline_payload(("Socket Head Screws", "111", 9000), ("Hex Head Screws", "112", 8000)),
+        _organizing_payload(
+            ("Steel Socket Head Screws", "111", 3587),
+            ("Stainless Steel Socket Head Screws", "111", 2676),
+        ),
+        table_payload,
+    ]
+    client._content_webpart = lambda *args, **kwargs: responses.pop(0)  # type: ignore[method-assign]
+
+    payload, tile, families, matched = client._fetch_table(1, "screws", family="stainless")
+    assert matched is True
+    assert tile is not None and tile.title == "Stainless Steel Socket Head Screws"
+    assert find_tables(payload)
+
+
+def test_fetch_table_stops_on_direct_grid(table_payload):
+    from mcmaster.api import McMaster
+
+    client = McMaster.__new__(McMaster)
+    calls = []
+
+    def fake_webpart(result_id, name, events):
+        calls.append(len(events))
+        return table_payload
+
+    client._content_webpart = fake_webpart  # type: ignore[method-assign]
+    payload, tile, families, matched = client._fetch_table(1, "91290A115")
+    assert calls == [1]
+    assert tile is None and families == [] and matched is False
+    assert find_tables(payload)
 
 
 def test_item_helpers():

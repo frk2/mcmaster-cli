@@ -51,3 +51,31 @@ def test_step_download(mcm, tmp_path):
     data = files[0].read_bytes()
     assert data.startswith(b"ISO-10303-21")
     assert len(data) > 10_000
+
+
+def test_broad_query_screws_returns_socket_head_step(mcm, tmp_path):
+    """A one-word category query must still reach a grid and a usable STEP file."""
+    results = mcm.search("screws", limit=10)
+
+    assert results.total > 100, "broad queries must not come back empty"
+    assert results.listings, results.families[:3]
+    assert "Socket Head" in (results.product_family or ""), results.product_family
+
+    socket_screws = [
+        listing
+        for listing in results.listings
+        if "socket head" in listing.specs.get("Head Type", "").lower()
+        or "Thread Size" in listing.specs
+    ]
+    assert socket_screws, "expected socket head screws in the grid"
+
+    part_number = socket_screws[0].part_number
+    item = mcm.item(part_number, include_stock=False)
+    assert "Socket Head Screw" in item.title
+
+    files = mcm.download_cad(part_number, tmp_path, "step")
+    assert len(files) == 1 and files[0].suffix == ".step"
+    data = files[0].read_bytes()
+    assert data.startswith(b"ISO-10303-21"), "downloaded file is not a STEP model"
+    assert b"FILE_NAME" in data[:2000]
+    assert len(data) > 1_000
