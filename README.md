@@ -38,7 +38,7 @@ $ mcm cad 91290A115 -o models
 ## Install
 
 ```bash
-git clone git@github.com:frk2/mcmaster-cli.git ~/Code/mcmastercli
+git clone https://github.com/frk2/mcmaster-cli.git ~/Code/mcmastercli
 cd ~/Code/mcmastercli
 ```
 
