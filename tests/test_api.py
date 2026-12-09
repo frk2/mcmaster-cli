@@ -6,9 +6,13 @@ from mcmaster import models
 from mcmaster.api import (
     CAD_FORMATS,
     _cad_filename,
+    _column_matches,
     _find_cad,
     _matches,
+    _resolve_spec_entities,
+    _spec_event,
     _tile_event,
+    _value_matches,
     _variant_slug,
     from_url,
     sort_listings,
@@ -104,6 +108,61 @@ def test_matches_filters():
     assert _matches(listing, {"thread size": "0.5"})
     assert not _matches(listing, {"Thread Size": "M4"})
     assert not _matches(listing, {"Material": "steel"})
+
+
+def test_matches_filters_token_boundary():
+    # "40" must match "40 mm" but not "140 mm".
+    listing = models.Listing(part_number="A", specs={"Lg.": "40 mm"})
+    assert _matches(listing, {"Lg.": "40"})
+    listing = models.Listing(part_number="A", specs={"Lg.": "140 mm"})
+    assert not _matches(listing, {"Lg.": "40"})
+
+
+def test_matches_filters_unit_suffix():
+    # A filtered grid renames "Lg." to "Lg., mm"; the filter still applies.
+    listing = models.Listing(part_number="A", specs={"Lg., mm": "40"})
+    assert _matches(listing, {"Lg.": "40"})
+
+
+def test_value_matches_token_boundary():
+    assert _value_matches("40 mm", "40")
+    assert not _value_matches("140 mm", "40")
+    assert _value_matches("M6 × 1 mm", "M6")
+    assert not _value_matches("M6 × 1 mm", "M8")
+    assert _value_matches("Black-Oxide Alloy Steel", "steel")
+
+
+def test_column_matches_unit_suffix():
+    assert _column_matches("Lg.", "Lg.")
+    assert _column_matches("Lg., mm", "Lg.")
+    assert _column_matches("Head Dia., mm", "Head Dia.")
+    assert not _column_matches("Head Ht., mm", "Head Dia.")
+
+
+def test_spec_event_uses_entities():
+    assert _spec_event(["10000000148470", "10000001598300"]) == {
+        "values": {"entities": ["10000000148470", "10000001598300"]},
+        "selectionType": "SELECTION",
+        "type": "SPEC",
+    }
+
+
+def test_resolve_spec_entities_intersects_composite_values():
+    index = {
+        "Thread Size": [
+            ("M6 × 1 mm", ("10000000148470", "10000001459513")),
+            ("M6 × 0.75 mm", ("10000001461111", "10000000148470")),
+        ],
+        "Lg.": [
+            ("40 mm", ("10000001598300",)),
+            ("140 mm", ("10000001594091",)),
+        ],
+    }
+    # "M6" selects the shared diameter; "40" only the exact length.
+    assert _resolve_spec_entities(index, {"Thread Size": "M6", "Lg.": "40"}) == [
+        "10000000148470",
+        "10000001598300",
+    ]
 
 
 # --------------------------------------------------------------------------- navigation

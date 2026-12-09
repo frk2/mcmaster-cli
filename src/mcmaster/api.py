@@ -24,6 +24,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 from . import models
 from ._parse import (
     absolutise,
+    build_filter_index,
     find_tables,
     find_tiles,
     loads,
@@ -158,12 +159,17 @@ class McMaster:
         result_id: int,
         search_name: str,
         family: Optional[str] = None,
+        spec_entities: Optional[Sequence[str]] = None,
     ):
         """Walk McMaster's navigation until a product grid comes back.
 
         A narrow search answers with a grid straight away; a broad one ("screws")
         answers with category entries, then family cards, and only then a grid.
         Each step replays the search plus the accumulated navigation events.
+
+        ``spec_entities`` are underlying attribute-value IDs selected with a
+        ``SPEC`` event (McMaster's live filter), so the returned grid is already
+        narrowed server-side.
         """
         search_event = {
             "values": {"searchTerms": [result_id]},
@@ -171,6 +177,8 @@ class McMaster:
             "type": "SEARCHTERM",
         }
         events: List[Dict[str, Any]] = [search_event]
+        if spec_entities:
+            events.append(_spec_event(spec_entities))
         payload = self._content_webpart(result_id, search_name, events)
         families: List[models.Family] = []
         chosen: Optional[models.Family] = None
@@ -273,8 +281,23 @@ class McMaster:
         if not answer.result_id:
             raise NoResults(query)
 
+        # Specs McMaster already parsed out of the query ("M6 × 40 mm") narrow the
+        # grid server-side; we only need their underlying value IDs.
+        spec_entities: List[str] = [
+            str(spec["value_id"]) for spec in answer.specs if spec.get("value_id") is not None
+        ]
+
+        # Explicit ``filters`` need the table's value metadata to resolve to entity
+        # IDs, so fetch once (no filter) to build the index when they are present.
+        if filters:
+            probe, _, _, _ = self._fetch_table(answer.result_id, answer.name or query, family)
+            spec_entities.extend(_resolve_spec_entities(build_filter_index(probe), filters))
+
         payload, tile, tiles, matched = self._fetch_table(
-            answer.result_id, answer.name or query, family
+            answer.result_id,
+            answer.name or query,
+            family,
+            spec_entities=spec_entities or None,
         )
         if family and tiles and not matched:
             available = ", ".join(f.title for f in tiles[:8])
@@ -292,6 +315,8 @@ class McMaster:
 
         listings = table.rows
         if filters:
+            # Server-side narrowing handles the resolvable specs; this catches any
+            # filter that did not map to an entity (unknown column or value).
             listings = [l for l in listings if _matches(l, filters)]
 
         if sort:
@@ -322,6 +347,31 @@ class McMaster:
             search_name=answer.name,
             families=table.families,
         )
+
+    # ------------------------------------------------------------- filter facets
+    def facets(
+        self,
+        query: str,
+        *,
+        family: Optional[str] = None,
+    ) -> Dict[str, List[str]]:
+        """The live-filter values available for a search, keyed by spec column.
+
+        Returns ``{column: [value, ...]}`` in McMaster's own sort order, e.g.
+        ``{"Thread Size": ["M3 × 0.5 mm", "M4 × 0.7 mm", ...], ...}``.  These are
+        the same values the site's filter panel offers after a search.
+        """
+        query = (query or "").strip()
+        if not query:
+            raise McMasterError("query must not be empty")
+        answer = self._search_answer(query)
+        if answer.kind == "part" or not answer.result_id:
+            return {}
+        payload, _, _, _ = self._fetch_table(answer.result_id, answer.name or query, family)
+        return {
+            column: [value for value, _ in values]
+            for column, values in build_filter_index(payload).items()
+        }
 
     # ------------------------------------------------------------------ items
     def item(
@@ -604,14 +654,73 @@ def _tile_event(tile: models.Family) -> Dict[str, Any]:
     }
 
 
+def _spec_event(entities: Sequence[str]) -> Dict[str, Any]:
+    """The navigation event that narrows a grid by spec value (the live filter)."""
+    return {
+        "values": {"entities": [str(entity) for entity in entities]},
+        "selectionType": "SELECTION",
+        "type": "SPEC",
+    }
+
+
+def _resolve_spec_entities(
+    index: Dict[str, List[Tuple[str, Tuple[str, ...]]]],
+    filters: Dict[str, str],
+) -> List[str]:
+    """Resolve ``{column: value}`` filters to ``SPEC`` entity IDs.
+
+    A composite value ("M6 × 1 mm" → ``[m6, 1 mm]``) is narrowed to the *shared*
+    entity across every matching value, so "M6" selects the diameter while "M6 ×
+    1 mm" selects that exact thread.  Filters that match nothing are skipped.
+    """
+    entities: List[str] = []
+    for column, wanted in (filters or {}).items():
+        bucket = next(
+            (values for name, values in index.items() if _column_matches(name, column)),
+            None,
+        )
+        if not bucket:
+            continue
+        matched = [set(ids) for value, ids in bucket if _value_matches(value, wanted)]
+        if not matched:
+            continue
+        common = matched[0]
+        for ids in matched[1:]:
+            common &= ids
+        entities.extend(sorted(common))
+    return entities
+
+
+def _column_matches(name: str, column: str) -> bool:
+    """Match a spec column against a filter, ignoring the unit suffix.
+
+    McMaster appends the unit once a grid is narrowed ("Lg." becomes "Lg., mm"),
+    so a filter written against the unfiltered name must still match.
+    """
+    name = (name or "").strip().lower()
+    column = (column or "").strip().lower()
+    if not column:
+        return False
+    return name == column or name.startswith(column + ",") or name.startswith(column + " ")
+
+
+def _value_matches(value: str, wanted: str) -> bool:
+    """Token-boundary match: "40" matches "40 mm" but not "140 mm"."""
+    value = (value or "").lower()
+    wanted = (wanted or "").strip().lower()
+    if not wanted:
+        return False
+    return re.search(r"(?<![a-z0-9])" + re.escape(wanted) + r"(?![a-z0-9])", value) is not None
+
+
 def _matches(listing: models.Listing, filters: Dict[str, str]) -> bool:
     for column, wanted in filters.items():
         value = ""
         for name, spec in listing.specs.items():
-            if name.lower() == column.lower():
+            if _column_matches(name, column):
                 value = spec
                 break
-        if wanted.lower() not in value.lower():
+        if not _value_matches(value, wanted):
             return False
     return True
 

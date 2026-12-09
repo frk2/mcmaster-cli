@@ -79,3 +79,23 @@ def test_broad_query_screws_returns_socket_head_step(mcm, tmp_path):
     assert data.startswith(b"ISO-10303-21"), "downloaded file is not a STEP model"
     assert b"FILE_NAME" in data[:2000]
     assert len(data) > 1_000
+
+
+def test_server_side_spec_filter_is_precise(mcm):
+    """Filters narrow server-side, and "40" must not match a 140 mm length."""
+    results = mcm.search(
+        "socket head cap screw", filters={"Thread Size": "M6", "Lg.": "40"}
+    )
+    assert results.total > 0
+    for listing in results.listings:
+        thread = listing.specs.get("Thread Size", "")
+        length = listing.specs.get("Lg.", listing.specs.get("Lg., mm", ""))
+        assert thread.startswith("M6"), (thread, length)
+        assert "140" not in length, (thread, length)
+
+
+def test_facets_list_available_filter_values(mcm):
+    facets = mcm.facets("socket head cap screw")
+    assert "Thread Size" in facets
+    assert "Lg." in facets
+    assert any("M6" in value for value in facets["Thread Size"])

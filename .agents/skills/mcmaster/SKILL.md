@@ -46,7 +46,8 @@ Search flags that matter:
 | Flag | Use it for |
 | --- | --- |
 | `-n/--limit N`, `--offset N` | how many rows to show |
-| `--filter "Column=Value"` | narrow by any spec column; repeatable, case-insensitive substring |
+| `--filter "Column=Value"` | narrow server-side by any spec column; repeatable, token-boundary match |
+| `--facets` | list the exact values a spec column accepts (McMaster's live filter) |
 | `--sort price\|price-desc\|part\|COLUMN` | cheapest first, etc. |
 | `--family NAME` | pick another product family when a query spans several |
 | `-d/--details N` + `--stock` | add unit price, breaks, stock, images, CAD for the first N rows |
@@ -61,8 +62,10 @@ for every format.
 1. **Search broad, then narrow.** Start with the product words the user used. Broad one-word queries
    ("screws", "bearings") are fine: the client walks category → family → variant automatically until
    it reaches a grid. Add `--filter` per constraint ("Thread Size=1/4-20", "Lg.=1", "Material=18-8")
-   rather than stuffing everything into one query — the filters map to the catalog's own spec columns
-   and are far more precise.
+   rather than stuffing everything into one query — filters map to the catalog's own spec columns and
+   narrow **server-side**, so the grid only contains matching rows. Values match on token boundaries
+   ("40" selects 40 mm, not 140 mm). Use `--facets` to see the exact values a column accepts, and note
+   that specs written into the query ("M6 x 40 mm socket head screw") are honoured too.
 2. **Confirm the exact part before quoting or downloading.** `mcm item <part>` prints the title,
    specs, price basis, breaks and stock. A part number that does not exist returns `NotFound`.
 3. **Quote with the price basis.** Listings are priced per package. Use `price_text` verbatim

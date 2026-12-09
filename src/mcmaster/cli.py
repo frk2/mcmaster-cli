@@ -116,6 +116,9 @@ def search(
     filters: Optional[List[str]] = typer.Option(
         None, "--filter", help="Filter rows: 'Thread Size=M3' (repeatable)."
     ),
+    facets: bool = typer.Option(
+        False, "--facets", help="List the available filter values (the live filter)."
+    ),
     order: Optional[str] = typer.Option(
         None, "--sort", help="Sort by 'price', 'price-desc' or a spec column name."
     ),
@@ -128,6 +131,11 @@ def search(
     state: State = ctx.obj
     text = " ".join(query).strip()
     parsed_filters = _parse_filters(filters)
+
+    if facets:
+        _print_facets(state.mcm.facets(text, family=family), state.as_json)
+        return
+
     results = state.mcm.search(
         text,
         limit=limit or None,
@@ -403,6 +411,16 @@ def _spec_columns(listings: List[Listing], limit: int = 4) -> List[str]:
         )
     )
     return ordered[:limit]
+
+
+def _print_facets(facets: Dict[str, List[str]], as_json: bool) -> None:
+    """Render the live-filter values available for a search."""
+    if as_json:
+        _dump(facets)
+        return
+    for column, values in facets.items():
+        console.print(f"[bold]{column}[/bold]  [dim]({len(values)})[/dim]")
+        console.print("  " + "  ".join(values))
 
 
 def _print_listings(listings: List[Listing]) -> None:

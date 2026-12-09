@@ -101,10 +101,27 @@ class SearchAnswer:
     name: Optional[str] = None
     page_count: Optional[int] = None
     discontinued: bool = False
+    specs: List[Dict[str, Any]] = field(default_factory=list)  #: unambiguous II specs
+    ambiguous_specs: List[List[Dict[str, Any]]] = field(default_factory=list)
+
+
+def _parse_spec(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalise one parsed spec (``{attribute, value, attribute_id, value_id}``)."""
+    return {
+        "attribute": (entry.get("Attribute") or "").strip(),
+        "value": (entry.get("Value") or "").strip(),
+        "attribute_id": entry.get("AttributeId"),
+        "value_id": entry.get("ValueId"),
+    }
 
 
 def parse_search_answer(payload: Any) -> SearchAnswer:
-    """Interpret ``WebSrchEng.aspx`` (a list of candidate interpretations)."""
+    """Interpret ``WebSrchEng.aspx`` (a list of candidate interpretations).
+
+    The engine also parses specs out of the query ("M6 × 40 mm" → thread size,
+    length) and returns them in ``IISpecsUnambiguous`` / ``IISpecsAmbiguous``;
+    we surface those so the caller can filter server-side.
+    """
     if isinstance(payload, dict):
         payload = [payload]
     if not isinstance(payload, list) or not payload:
@@ -132,6 +149,11 @@ def parse_search_answer(payload: Any) -> SearchAnswer:
                     result_id=int(result_id),
                     name=name,
                     page_count=int(page_count or 0),
+                    specs=[_parse_spec(s) for s in (response.get("IISpecsUnambiguous") or [])],
+                    ambiguous_specs=[
+                        [_parse_spec(s) for s in group]
+                        for group in (response.get("IISpecsAmbiguous") or [])
+                    ],
                 )
     return SearchAnswer()
 
@@ -358,6 +380,46 @@ def parse_table(
         product_family=product_family,
         families=families or [],
     )
+
+
+def build_filter_index(payload: Any) -> Dict[str, List[Tuple[str, Tuple[str, ...]]]]:
+    """Map each spec column to its values and the entity IDs a filter needs.
+
+    McMaster's live filter narrows by sending the *underlying attribute-value
+    IDs* of a spec value (a ``SPEC`` navigation event's ``entities``).  This
+    returns ``{column_name: [(value, entity_ids), ...]}`` in McMaster's own sort
+    order, so callers can both list the available values and resolve filters.
+    """
+    table = pick_table(payload)
+    if table is None:
+        return {}
+    metadata = table.get("Metadata") or {}
+    columns = build_columns(table)
+    values = metadata.get("ValueMetadataIdToValueMetadata") or {}
+    cells = metadata.get("CellIdToCellMetadata") or {}
+
+    per_column: Dict[str, Dict[str, Tuple[int, List[str]]]] = {}
+    for row in table.get("Rows") or []:
+        mapping = row.get("ColumnIdToCellIdMap") or {}
+        for column in columns:
+            if column.kind in ("PART_NUMBER", "PRICING"):
+                continue
+            cell = cells.get(str(mapping.get(column.id))) or {}
+            for vid in cell.get("ValueMetadataIds") or []:
+                vm = values.get(str(vid)) or {}
+                text = join_components((vm.get("Name") or {}).get("Components"))
+                entity_ids = [str(u) for u in (vm.get("UnderlyingAttrValueIds") or [])]
+                if not text or not entity_ids:
+                    continue
+                bucket = per_column.setdefault(column.name, {})
+                if text not in bucket:
+                    bucket[text] = (int(vm.get("SortOrder") or 0), entity_ids)
+
+    index: Dict[str, List[Tuple[str, Tuple[str, ...]]]] = {}
+    for name, bucket in per_column.items():
+        ordered = sorted(bucket.items(), key=lambda kv: kv[1][0])
+        index[name] = [(text, tuple(ids)) for text, (_, ids) in ordered]
+    return index
 
 
 def _parse_row(

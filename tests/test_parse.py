@@ -7,6 +7,7 @@ import pytest
 from mcmaster import models
 from mcmaster._parse import (
     build_columns,
+    build_filter_index,
     find_tiles,
     join_components,
     loads,
@@ -74,10 +75,96 @@ def test_parse_search_answer_for_term(word_search_payload):
     assert answer.name == "socket head cap screws"
 
 
+def test_parse_search_answer_extracts_specs():
+    payload = [
+        {
+            "Type": "Term",
+            "Response": {
+                "SearchResultId": 123,
+                "SearchResultName": "socket head screws",
+                "IISpecsUnambiguous": [
+                    {"AttributeId": 10000000008187, "ValueId": 10000000148470, "Attribute": "Thread Size", "Value": "m6"},
+                    {"AttributeId": 10000000007169, "ValueId": 10000001598300, "Attribute": "Length", "Value": "40mm"},
+                ],
+                "IISpecsAmbiguous": [
+                    [{"AttributeId": 10000003488293, "ValueId": 10000003488448, "Attribute": "Drive Size", "Value": "6mm"}]
+                ],
+            },
+        }
+    ]
+    answer = parse_search_answer(payload)
+    assert answer.specs == [
+        {"attribute": "Thread Size", "value": "m6", "attribute_id": 10000000008187, "value_id": 10000000148470},
+        {"attribute": "Length", "value": "40mm", "attribute_id": 10000000007169, "value_id": 10000001598300},
+    ]
+    assert answer.ambiguous_specs == [
+        [{"attribute": "Drive Size", "value": "6mm", "attribute_id": 10000003488293, "value_id": 10000003488448}]
+    ]
+
+
 def test_parse_search_answer_ignores_unknown_entries():
     answer = parse_search_answer([{"Type": "Suggestion", "Response": {}}])
     assert answer.kind == "term"
     assert answer.result_id is None
+
+
+def test_build_filter_index_maps_values_to_entities():
+    payload = {
+        "ChldWebParts": [
+            {
+                "Data": [
+                    {
+                        "Data": [
+                            {
+                                "Table": {
+                                    "ColumnIds": ["c_size", "c_pn"],
+                                    "Rows": [
+                                        {"ColumnIdToCellIdMap": {"c_size": "1", "c_pn": "3"}},
+                                        {"ColumnIdToCellIdMap": {"c_size": "2", "c_pn": "4"}},
+                                    ],
+                                    "PartNumbers": ["A", "B"],
+                                    "Metadata": {
+                                        "ColumnIdToMetadata": {
+                                            "c_size": {
+                                                "Type": "Attribute",
+                                                "Name": {"Components": [{"Text": "Thread Size", "Type": "PLAINTEXT"}]},
+                                            },
+                                            "c_pn": {"Type": "PART_NUMBER"},
+                                        },
+                                        "CellIdToCellMetadata": {
+                                            "1": {"ValueMetadataIds": ["10"]},
+                                            "2": {"ValueMetadataIds": ["11"]},
+                                            "3": {"ValueMetadataIds": ["20"]},
+                                            "4": {"ValueMetadataIds": ["21"]},
+                                        },
+                                        "ValueMetadataIdToValueMetadata": {
+                                            "10": {
+                                                "Type": "AttrValue",
+                                                "Name": {"Components": [{"Text": "M6 × 1 mm", "Type": "PLAINTEXT"}]},
+                                                "SortOrder": 1,
+                                                "UnderlyingAttrValueIds": ["10000000148470", "10000001459513"],
+                                            },
+                                            "11": {
+                                                "Type": "AttrValue",
+                                                "Name": {"Components": [{"Text": "M6 × 0.75 mm", "Type": "PLAINTEXT"}]},
+                                                "SortOrder": 2,
+                                                "UnderlyingAttrValueIds": ["10000001461111", "10000000148470"],
+                                            },
+                                        },
+                                    },
+                                }
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    }
+    index = build_filter_index(payload)
+    assert index["Thread Size"] == [
+        ("M6 × 1 mm", ("10000000148470", "10000001459513")),
+        ("M6 × 0.75 mm", ("10000001461111", "10000000148470")),
+    ]
 
 
 def test_parse_table_decodes_rows_specs_and_prices(table_payload):

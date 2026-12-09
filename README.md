@@ -107,7 +107,7 @@ These go before the command (`mcm --json search ...`):
 
 ```
 mcm search QUERY... [-n N] [--offset N] [-d N] [--stock] [--filter COL=VAL]...
-           [--sort price|price-desc|part|COLUMN] [--family NAME] [--csv FILE]
+           [--sort price|price-desc|part|COLUMN] [--family NAME] [--facets] [--csv FILE]
 ```
 
 | Flag | Meaning |
@@ -117,6 +117,7 @@ mcm search QUERY... [-n N] [--offset N] [-d N] [--stock] [--filter COL=VAL]...
 | `-d, --details N` | enrich the first N rows with price breaks, images, CAD and specs |
 | `--stock` | include delivery estimates for enriched rows |
 | `--filter "Thread Size=M3"` | filter on any spec column; repeatable |
+| `--facets` | list the available filter values (McMaster's live filter) |
 | `--sort price` | sort by `price`, `price-desc`, `part` or a spec column name |
 | `--family stainless` | choose a product family when a query spans several |
 | `--csv FILE` | write the rows to CSV |
@@ -124,8 +125,13 @@ mcm search QUERY... [-n N] [--offset N] [-d N] [--stock] [--filter COL=VAL]...
 Notes:
 
 - A bare part number works as a query: `mcm search 91290A115` prints the item page.
-- Filters are substring matches, case-insensitive, on the listing's spec columns.
-- The result grid is downloaded whole (about 3,500 rows for a typical family), so paging is free.
+- Filters are narrowed **server-side** (McMaster's live filter), so a query returns only
+  the matching rows instead of the whole family. Values match on token boundaries, so
+  `--filter "Lg.=40"` selects 40 mm, not 140 mm. Unrecognised values fall back to a
+  client-side match.
+- Specs written into the query are honoured too: `mcm search "M6 x 40 mm socket head screw"`
+  parses `M6` and `40 mm` server-side and returns ~8 rows instead of the whole family.
+- Use `--facets` to see the exact values a column accepts before filtering.
 
 ### `mcm item`
 
