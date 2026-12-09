@@ -53,23 +53,23 @@ def test_step_download(mcm, tmp_path):
     assert len(data) > 10_000
 
 
-def test_broad_query_screws_returns_socket_head_step(mcm, tmp_path):
-    """A one-word category query must still reach a grid and a usable STEP file."""
-    results = mcm.search("screws", limit=10)
+def test_broad_query_screws_lists_families(mcm):
+    """A one-word query returns the product families instead of drilling in."""
+    results = mcm.search("screws")
 
-    assert results.total > 100, "broad queries must not come back empty"
-    assert results.listings, results.families[:3]
-    assert "Socket Head" in (results.product_family or ""), results.product_family
+    assert results.total > 10_000, "broad queries must not come back empty"
+    assert not results.listings
+    assert any("Socket Head" in f.title for f in results.families)
 
-    socket_screws = [
-        listing
-        for listing in results.listings
-        if "socket head" in listing.specs.get("Head Type", "").lower()
-        or "Thread Size" in listing.specs
-    ]
-    assert socket_screws, "expected socket head screws in the grid"
 
-    part_number = socket_screws[0].part_number
+def test_broad_query_drill_into_family_returns_socket_head_step(mcm, tmp_path):
+    """Picking a family from a broad query reaches a grid and a usable STEP file."""
+    results = mcm.search("screws", family="Socket Head Screws", limit=10)
+
+    assert results.total > 100
+    assert results.listings
+
+    part_number = results.listings[0].part_number
     item = mcm.item(part_number, include_stock=False)
     assert "Socket Head Screw" in item.title
 

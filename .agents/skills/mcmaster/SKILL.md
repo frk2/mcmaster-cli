@@ -59,9 +59,9 @@ for every format.
 
 ## Workflow
 
-1. **Search broad, then narrow.** Start with the product words the user used. Broad one-word queries
-   ("screws", "bearings") are fine: the client walks category → family → variant automatically until
-   it reaches a grid. Add `--filter` per constraint ("Thread Size=1/4-20", "Lg.=1", "Material=18-8")
+1. **Search broad, then narrow.** Start with the product words the user used. A one-word query
+   ("screws", "bearings") returns the matching product families with their counts; pick one with
+   `--family`. Add `--filter` per constraint ("Thread Size=1/4-20", "Lg.=1", "Material=18-8")
    rather than stuffing everything into one query — filters map to the catalog's own spec columns and
    narrow **server-side**, so the grid only contains matching rows. Values match on token boundaries
    ("40" selects 40 mm, not 140 mm). Use `--facets` to see the exact values a column accepts, and note

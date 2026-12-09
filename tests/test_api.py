@@ -209,8 +209,31 @@ def test_tile_event_types():
     assert event["values"]["ProductFamilyAttrIds"] == ["1"]
 
 
+def test_fetch_table_returns_categories_without_drilling():
+    """A broad query without ``--family`` hands back the categories to choose from."""
+    from mcmaster.api import McMaster
+
+    client = McMaster.__new__(McMaster)  # no session, no network
+    responses = [
+        _outline_payload(("Socket Head Screws", "111", 9000), ("Hex Head Screws", "112", 8000)),
+    ]
+    calls = []
+
+    def fake_webpart(result_id, name, events):
+        calls.append([event["type"] for event in events])
+        return responses.pop(0)
+
+    client._content_webpart = fake_webpart  # type: ignore[method-assign]
+    payload, tile, families, matched = client._fetch_table(1, "screws")
+
+    assert calls == [["SEARCHTERM"]]
+    assert not find_tables(payload)
+    assert tile is None and matched is False
+    assert [f.title for f in families] == ["Socket Head Screws", "Hex Head Screws"]
+
+
 def test_fetch_table_walks_category_then_family(table_payload):
-    """A broad query ("screws") needs three hops: category -> family -> grid."""
+    """With ``--family`` a broad query walks category -> family -> grid."""
     from mcmaster.api import McMaster
 
     client = McMaster.__new__(McMaster)  # no session, no network
@@ -229,7 +252,7 @@ def test_fetch_table_walks_category_then_family(table_payload):
         return responses.pop(0)
 
     client._content_webpart = fake_webpart  # type: ignore[method-assign]
-    payload, tile, families, matched = client._fetch_table(1, "screws")
+    payload, tile, families, matched = client._fetch_table(1, "screws", family="Socket Head Screws")
 
     assert [c for c in calls] == [
         ["SEARCHTERM"],
@@ -238,8 +261,8 @@ def test_fetch_table_walks_category_then_family(table_payload):
     ]
     assert find_tables(payload)
     assert tile is not None and tile.title == "Steel Socket Head Screws"
-    assert matched is False
-    assert families[0].title == "Socket Head Screws"
+    assert matched is True
+    assert any(f.title == "Socket Head Screws" for f in families)
     assert any(f.title == "Stainless Steel Socket Head Screws" for f in families)
 
 

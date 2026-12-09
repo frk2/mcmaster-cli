@@ -320,9 +320,9 @@ grid); an item makes two or three; each CAD file is one download.
 
 - **One family per search.** McMaster's own search lands on a family (e.g. "Steel Socket Head
   Screws"). `results.families` lists the rest; switch with `--family` / `family=`.
-- **Broad queries are walked for you.** A one-word query like `screws` lands on a category page; the
-  client follows category → family → variant until it reaches a result grid, so it returns parts
-  instead of nothing. `--family` matches at any of those levels ("hex head", "stainless", …).
+- **Broad queries list their families.** A one-word query like `screws` lands on a category page; the
+  client returns every matching family (`results.families`) with its count instead of drilling into
+  one, and `--family` picks the one you want ("hex head", "stainless", …).
 - **Generic column names in merged tables.** When a family defines a stacked attribute, the payload
   only contains a placeholder name (`GS 1 - Base`). Those columns appear as `group_1`, `pack`, ….
   Values are correct, and `item()` always gives the real spec names (`Material`, `Finish`, …).

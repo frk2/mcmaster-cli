@@ -157,6 +157,9 @@ def search(
         return
 
     if not results.listings:
+        if results.families:
+            _print_families(text, results)
+            raise typer.Exit(0)
         console.print("[yellow]no matching parts[/yellow]")
         raise typer.Exit(1)
 
@@ -421,6 +424,22 @@ def _print_facets(facets: Dict[str, List[str]], as_json: bool) -> None:
     for column, values in facets.items():
         console.print(f"[bold]{column}[/bold]  [dim]({len(values)})[/dim]")
         console.print("  " + "  ".join(values))
+
+
+def _print_families(text: str, results: SearchResults) -> None:
+    """List every product family a broad query matched, for the user to pick one."""
+    console.print(
+        f"[bold]{results.search_name or text}[/bold] — "
+        f"{results.total:,} matching parts across {len(results.families)} families"
+    )
+    table = Table(box=None, pad_edge=False, header_style="bold")
+    table.add_column("#", justify="right", style="dim", no_wrap=True)
+    table.add_column("Family")
+    table.add_column("Parts", justify="right", no_wrap=True)
+    for index, family in enumerate(results.families, start=1):
+        table.add_row(str(index), family.title, f"{family.product_count:,}")
+    console.print(table)
+    console.print(f"[dim]pick one with  --family \"{results.families[0].title}\"[/dim]")
 
 
 def _print_listings(listings: List[Listing]) -> None:

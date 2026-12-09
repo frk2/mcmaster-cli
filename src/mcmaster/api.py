@@ -164,8 +164,10 @@ class McMaster:
         """Walk McMaster's navigation until a product grid comes back.
 
         A narrow search answers with a grid straight away; a broad one ("screws")
-        answers with category entries, then family cards, and only then a grid.
-        Each step replays the search plus the accumulated navigation events.
+        answers with a list of product categories and, once ``family`` is chosen,
+        family cards and then a grid.  Without ``family`` the categories are
+        returned as-is for the caller to pick one.  Each step replays the search
+        plus the accumulated navigation events.
 
         ``spec_entities`` are underlying attribute-value IDs selected with a
         ``SPEC`` event (McMaster's live filter), so the returned grid is already
@@ -192,6 +194,12 @@ class McMaster:
             if not candidates:
                 break
             families.extend(candidates)
+
+            # A broad query lands on a list of product *categories* (outline
+            # tiles) first; return them for the caller to pick one rather than
+            # silently drilling into the first.  ``--family`` selects a category.
+            if family is None and candidates[0].kind != "ORGANIZING":
+                break
 
             tile = pick_family(candidates, family)
             if tile is None:
@@ -310,7 +318,19 @@ class McMaster:
         )
         if not table.rows and not find_tables(payload):
             if tiles:
-                raise NoResults(f"{query} (families: {', '.join(t.title for t in tiles)})")
+                # A broad query landed on a list of product categories; hand them
+                # back for the caller to pick one instead of raising "no results".
+                return models.SearchResults(
+                    query=query,
+                    url=SEARCH_TERM_URL.format(query=query.replace(" ", "+")),
+                    search_type="term",
+                    total=sum(f.product_count for f in tiles),
+                    listings=[],
+                    result_id=answer.result_id,
+                    product_family=None,
+                    search_name=answer.name,
+                    families=tiles,
+                )
             raise NoResults(query)
 
         listings = table.rows
