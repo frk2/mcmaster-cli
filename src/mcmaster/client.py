@@ -19,7 +19,7 @@ from urllib.parse import unquote
 import httpx
 
 from ._browse import SessionData, bootstrap_session
-from .errors import AuthenticationError, DownloadError, McMasterError
+from .errors import AuthenticationError, DownloadError, McMasterError, SessionError
 
 BASE = "https://www.mcmaster.com"
 DEFAULT_CACHE_DIR = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "mcmaster"
@@ -57,9 +57,13 @@ class Session:
         log: Optional[Any] = None,
     ) -> None:
         self.cache_dir = Path(cache_dir) if cache_dir else DEFAULT_CACHE_DIR
-        self.session_file = (
-            Path(session_file) if session_file else self.cache_dir / "session.json"
-        )
+        env_path = os.environ.get("MCMASTER_SESSION_FILE")
+        if session_file:
+            self.session_file = Path(session_file)
+        elif env_path:
+            self.session_file = Path(env_path)
+        else:
+            self.session_file = self.cache_dir / "session.json"
         self.min_interval = max(0.0, float(min_interval))
         self.timeout = timeout
         self.max_age = max_age
@@ -88,25 +92,46 @@ class Session:
 
     # ------------------------------------------------------------------ session
     def _load(self) -> None:
-        env_path = os.environ.get("MCMASTER_SESSION_FILE")
-        path = Path(env_path) if env_path else self.session_file
+        """Load the cached session, minting a new one when needed.
+
+        Every entry point funnels through here, so callers never have to run an
+        "auth" step: a missing, unreadable, stale or incomplete session simply
+        triggers a fresh browser bootstrap.
+        """
         data: Optional[SessionData] = None
-        if path.exists():
+        if self.session_file.exists():
             try:
-                data = SessionData.from_dict(json.loads(path.read_text()))
-            except (OSError, ValueError):
+                data = SessionData.from_dict(json.loads(self.session_file.read_text()))
+            except (OSError, ValueError) as exc:
+                self._log(f"cached session is unreadable ({exc}); creating a new one")
                 data = None
+
         if data is not None and self.max_age and time.time() - data.created > self.max_age:
-            self._log("cached session is stale, refreshing")
+            self._log("cached session is stale; creating a new one")
             data = None
+        if data is not None and (not data.cookies or not data.api_version):
+            self._log("cached session is incomplete; creating a new one")
+            data = None
+
         if data is None:
             data = self._bootstrap()
         self._apply(data)
 
     def _bootstrap(self) -> SessionData:
-        data = bootstrap_session(headless=self.headless, log=self._log)
-        self._save(data)
-        return data
+        last_error: Optional[Exception] = None
+        for attempt in range(2):
+            try:
+                data = bootstrap_session(headless=self.headless, log=self._log)
+                self._save(data)
+                return data
+            except SessionError as exc:
+                last_error = exc
+                if attempt == 0:
+                    self._log(f"session bootstrap failed ({exc}); retrying once")
+                    time.sleep(3.0)
+        raise SessionError(
+            f"could not create a McMaster session after two attempts: {last_error}"
+        ) from last_error
 
     def _save(self, data: SessionData) -> None:
         try:
@@ -146,7 +171,7 @@ class Session:
                 "The IP may be temporarily blocked; wait a few minutes and retry."
             )
         self._refreshes += 1
-        self._log("refreshing McMaster session via headless browser")
+        self._log("McMaster rejected the session; creating a new one")
         self._apply(self._bootstrap())
         self._last_request = 0.0
 
@@ -176,13 +201,13 @@ class Session:
         params: Optional[Dict[str, Any]] = None,
         referer: Optional[str] = None,
     ) -> httpx.Response:
-        """GET a URL, refreshing the session once if Akamai rejects us."""
+        """GET a URL, transparently replacing the session if Akamai rejects us."""
         url = self.url_for(path_or_url)
         headers = {"Referer": referer} if referer else None
-        refreshed = False
+        refreshes_used = 0
         last_error = ""
 
-        for attempt in range(4):
+        for attempt in range(5):
             self._throttle()
             try:
                 response = self._client.get(url, params=params, headers=headers)
@@ -198,14 +223,15 @@ class Session:
             if response.status_code in (401, 403):
                 last_error = f"HTTP {response.status_code}"
                 response.close()
-                if not refreshed:
-                    refreshed = True
+                if self.auto_refresh and refreshes_used < 2:
+                    refreshes_used += 1
                     self.refresh()
+                    time.sleep(1.0 + refreshes_used)
                     continue
                 raise AuthenticationError(
-                    "McMaster refused the request (HTTP 403). The bot check rejected this "
-                    "client even with a fresh session — wait a minute and retry, or run "
-                    "`mcm auth --refresh`."
+                    "McMaster's bot check refused this request even after two fresh sessions. "
+                    "It is usually temporary: wait a minute and run the command again, or force "
+                    "a new session with `mcm auth --refresh` (add `--headed` if that also fails)."
                 )
 
             if response.status_code in (429, 502, 503, 504):
@@ -230,9 +256,9 @@ class Session:
         destination = Path(destination)
         destination.parent.mkdir(parents=True, exist_ok=True)
         headers = {"Referer": referer} if referer else None
-        refreshed = False
+        refreshes_used = 0
 
-        for attempt in range(3):
+        for attempt in range(4):
             self._throttle()
             try:
                 with self._client.stream("GET", url, headers=headers) as response:
@@ -246,16 +272,18 @@ class Session:
                             tmp.unlink(missing_ok=True)
                             raise DownloadError(f"empty file returned for {url}")
                         tmp.replace(destination)
+                        self._refreshes = 0
                         return destination
-                    if response.status_code in (401, 403) and not refreshed:
-                        refreshed = True
+                    if response.status_code in (401, 403) and self.auto_refresh and refreshes_used < 2:
+                        refreshes_used += 1
                         self.refresh()
+                        time.sleep(1.0 + refreshes_used)
                         continue
                     raise DownloadError(
                         f"HTTP {response.status_code} while downloading {unquote(url)}"
                     )
             except httpx.HTTPError as exc:
-                if attempt == 2:
+                if attempt == 3:
                     raise DownloadError(f"download failed for {url}: {exc}") from exc
                 time.sleep(1.0 + attempt)
         raise DownloadError(f"download failed for {url}")

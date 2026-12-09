@@ -283,7 +283,11 @@ def auth(
     refresh: bool = typer.Option(False, "--refresh", help="Force a new browser session."),
     show: bool = typer.Option(False, "--show", help="Print cookie names and values."),
 ) -> None:
-    """Create or inspect the cached McMaster browser session."""
+    """Inspect, force-refresh, or debug the cached session.
+
+    Sessions are created automatically on first use, so this is optional — it is
+    here for troubleshooting and for CI jobs that want to warm the cache.
+    """
     state: State = ctx.obj
     client = state.mcm
     if refresh:

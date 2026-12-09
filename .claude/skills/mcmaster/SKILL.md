@@ -23,12 +23,12 @@ If it is missing, install it once (uv keeps it out of the system Python):
 ```bash
 cd "${MCMASTER_REPO:-$HOME/Code/mcmastercli}"
 uv tool install --editable . --with playwright
-mcm auth
 ```
 
-`mcm auth` opens headless Chrome for a few seconds and caches a session in
-`~/.cache/mcmaster/session.json`. It is idempotent; run it only if a command fails with
-`SessionError` or `AuthenticationError`. If the tool is only in the project venv, use
+There is no auth step to run. The first command that needs the network creates the session in
+`~/.cache/mcmaster/session.json` by itself (headless Chrome, a few seconds) and re-creates it
+whenever it expires or McMaster rejects it. `mcm auth` exists only to inspect or force a refresh.
+If the tool is only in the project venv, use
 `"${MCMASTER_REPO:-$HOME/Code/mcmastercli}/.venv/bin/mcm"` or activate `.venv` first.
 
 ## Command reference
@@ -141,8 +141,8 @@ Three traps:
 
 | Error | Action |
 | --- | --- |
-| `AuthenticationError` (HTTP 403) | wait ~60s, then `mcm auth --refresh`; if it persists, try `mcm --headed auth --refresh` |
-| `SessionError` | Playwright or a browser is missing: `pip install playwright` and install Chrome/Chromium |
+| `AuthenticationError` (HTTP 403) | it already refreshed and retried twice; wait ~60s and rerun the command, then `mcm --headed auth --refresh` as a last resort |
+| `SessionError` | Playwright or a browser is missing: `pip install playwright` and install Chrome/Chromium; it retries a visible window automatically when one is available |
 | `NoResults` | query too broad or not a catalog term; add material/size words, or use a part number |
 | `NotFound` | the part number is wrong or discontinued; search for it instead of guessing |
 | `DownloadError` | retry once; if it still fails, report the file that failed rather than skipping silently |

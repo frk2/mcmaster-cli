@@ -60,25 +60,23 @@ HTTP. You do **not** need to run `playwright install` if Google Chrome or Chromi
 installed — the tool finds it automatically. If you have neither, run `playwright install chromium`
 once.
 
-If you skip the `browser` extra, `mcm` still works as long as you point it at an existing session
-file with `MCMASTER_SESSION_FILE` (see [Troubleshooting](#troubleshooting)).
+Without the `browser` extra, `mcm` can still reuse a session file you point it at with
+`MCMASTER_SESSION_FILE`; only creating a new session needs Playwright.
 
 ## First run
 
-```bash
-mcm auth
+There isn't one. The first command that needs the network creates the session by itself — headless
+Chrome opens for a couple of seconds, McMaster's bot check runs, and the cookies are cached in
+`~/.cache/mcmaster/session.json` for the next few hours.
+
+```console
+$ mcm item 91290A115
+creating a McMaster session (this happens automatically, once every few hours)
+$13.23 per pack of 100
 ```
 
-The first command opens a headless Chrome window for a few seconds, lets McMaster's bot check run,
-and saves the resulting cookies to `~/.cache/mcmaster/session.json`. The session is reused for
-hours and refreshed automatically the first time McMaster rejects a request. You normally never
-have to think about it again.
-
-Want to see it work?
-
-```bash
-mcm item 91290A115
-```
+If the session expires, is deleted, or gets rejected mid-run, the next request creates a new one and
+retries. You only need `mcm auth` to look at the cache or force a refresh by hand.
 
 ## CLI
 
@@ -90,7 +88,7 @@ mcm item 91290A115
 | `mcm item 91290A115` | full detail: specs, price breaks, stock, CAD list, images |
 | `mcm cad 91290A115` | download CAD files (STEP by default) |
 | `mcm image 91290A115` | download product images |
-| `mcm auth` | show or refresh the cached browser session |
+| `mcm auth` | inspect or force-refresh the cached session (normally automatic) |
 | `mcm version` | print the version |
 
 ### Global flags
@@ -292,7 +290,8 @@ tool calls the same JSON endpoints the app calls:
 
 1. A headless browser runs once to satisfy the bot check and capture the session cookies plus the
    site's API build tag (the `volver` cookie, e.g. `mv1796676537`). That snapshot lives in
-   `~/.cache/mcmaster/session.json`.
+   `~/.cache/mcmaster/session.json`. This happens automatically on first use and whenever the cached
+   session is missing, stale, or rejected — there is no setup command to remember.
 2. `httpx` sends Chrome-shaped requests to those endpoints:
 
    | Purpose | Endpoint |
@@ -305,7 +304,8 @@ tool calls the same JSON endpoints the app calls:
 
 3. The grid is returned as a real table model (`Rows`, `ColumnIds`, cell metadata), which is why
    every spec column and package price comes through as data rather than parsed HTML.
-4. A `403` from the bot check triggers one automatic session refresh, then a retry.
+4. A `403` from the bot check triggers an automatic session refresh and retry (twice), so a
+   session that goes bad mid-run heals itself.
 
 A search makes two requests (family tiles, then the grid); an item makes two or three; each CAD file
 is one download.
@@ -329,7 +329,7 @@ is one download.
 | --- | --- |
 | `SessionError: Playwright is required` | `pip install playwright` (or use the `browser` extra) |
 | `SessionError: could not launch a browser` | install Chrome/Chromium, or set `MCMASTER_CHROME=/path/to/chrome` |
-| `AuthenticationError` / repeated 403 | wait a minute, then `mcm auth --refresh`; try `mcm --headed auth --refresh` |
+| `AuthenticationError` / repeated 403 | usually self-heals on the next command; if not, wait a minute and retry, then `mcm --headed auth --refresh` |
 | Works locally but not on a server | the session is tied to IP + user agent; refresh there, or copy a `session.json` and set `MCMASTER_SESSION_FILE` |
 | `NoResults` on a valid query | the query may be too broad for a grid; add a material or size word, or use `--family` |
 | Wrong/empty specs in a merged table | use `mcm item <part>` for authoritative spec names |

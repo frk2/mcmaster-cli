@@ -106,6 +106,112 @@ def _desktop_user_agent(browser_version: str) -> str:
     )
 
 
+def _has_display() -> bool:
+    """True when a visible browser window could actually open."""
+    import os
+    import platform as _platform
+
+    if _platform.system() in ("Darwin", "Windows"):
+        return True
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def _capture(
+    playwright: Any,
+    *,
+    headless: bool,
+    timeout_ms: int,
+    wait_for_sensor: float,
+    say: Any,
+) -> Optional[SessionData]:
+    """One browser attempt. Returns None when the bot check did not hand out cookies."""
+    attempts: List[Dict[str, Any]] = []
+    chrome = find_chrome()
+    if chrome:
+        attempts.append({"executable_path": chrome})
+    attempts.append({"channel": "chrome"})
+    attempts.append({})  # playwright's bundled chromium
+
+    browser = None
+    errors: List[str] = []
+    for kwargs in attempts:
+        try:
+            browser = playwright.chromium.launch(
+                headless=headless,
+                args=["--disable-blink-features=AutomationControlled"],
+                **kwargs,
+            )
+            break
+        except Exception as exc:  # noqa: BLE001 - try the next strategy
+            errors.append(f"{kwargs or 'bundled chromium'}: {exc}")
+    if browser is None:
+        raise SessionError(
+            "could not launch a browser for the McMaster session:\n  " + "\n  ".join(errors)
+        )
+
+    #: Cookies the SPA sets only after its JS has actually run. Requiring them
+    #: avoids capturing a half-initialised session that Akamai then rejects.
+    REQUIRED = {"bid", "volver", "ak_bmsc", "cat"}
+
+    def have_cookies() -> bool:
+        return REQUIRED <= {c["name"] for c in context.cookies()}
+
+    def wait_for_cookies(seconds: float) -> bool:
+        deadline = time.time() + seconds
+        while True:
+            if have_cookies():
+                return True
+            if time.time() >= deadline:
+                return False
+            time.sleep(0.5)
+
+    try:
+        desktop = _desktop_user_agent(browser.version)
+        context = browser.new_context(
+            viewport={"width": 1440, "height": 1000},
+            locale="en-US",
+            timezone_id="America/Los_Angeles",
+            user_agent=desktop,
+        )
+        page = context.new_page()
+        try:
+            response = page.goto(HOME, wait_until="domcontentloaded", timeout=timeout_ms)
+        except Exception as exc:  # noqa: BLE001 - network hiccup, try a reload below
+            say(f"page load failed ({exc}); retrying once")
+            response = None
+
+        if response is not None and response.status >= 400:
+            say(f"McMaster answered HTTP {response.status}; retrying once")
+            wait_for_cookies(1.0)
+        else:
+            wait_for_cookies(wait_for_sensor)
+
+        if not wait_for_cookies(0.0):
+            # The sensor occasionally needs a second document load to settle.
+            try:
+                page.reload(wait_until="domcontentloaded", timeout=timeout_ms)
+            except Exception:  # noqa: BLE001 - best effort
+                pass
+            wait_for_cookies(min(wait_for_sensor, 12.0))
+
+        page.wait_for_timeout(600)
+        cookies = context.cookies()
+        if not {"bid", "volver"} <= {c["name"] for c in cookies}:
+            return None
+
+        user_agent = page.evaluate("navigator.userAgent")
+        html = page.content()
+    finally:
+        browser.close()
+
+    api_version = _detect_version(html, {c["name"]: c["value"] for c in cookies})
+    if not api_version:
+        return None
+
+    say(f"session established ({len(cookies)} cookies, api version {api_version})")
+    return SessionData(user_agent=user_agent, cookies=cookies, api_version=api_version)
+
+
 def bootstrap_session(
     *,
     headless: bool = True,
@@ -113,9 +219,13 @@ def bootstrap_session(
     wait_for_sensor: float = 20.0,
     log: Optional[Any] = None,
 ) -> SessionData:
-    """Open a headless browser, let the bot check run, and return the cookies."""
+    """Open a browser, let the bot check run, and return the cookies.
+
+    Headless first; if the site withholds its sensor cookies and a display is
+    available, retry once with a visible window (McMaster is harder on headless
+    browsers). Callers never need to ask the user to do this manually.
+    """
     try:
-        from playwright.sync_api import Error as PlaywrightError
         from playwright.sync_api import sync_playwright
     except ImportError as exc:  # pragma: no cover - depends on the environment
         raise SessionError(
@@ -124,67 +234,29 @@ def bootstrap_session(
         ) from exc
 
     say = log or (lambda *_: None)
-    errors: List[str] = []
+    say("creating a McMaster session (this happens automatically, once every few hours)")
 
     with sync_playwright() as playwright:
-        attempts: List[Dict[str, Any]] = []
-        chrome = find_chrome()
-        if chrome:
-            attempts.append({"executable_path": chrome})
-        attempts.append({"channel": "chrome"})
-        attempts.append({})  # playwright's bundled chromium
-
-        browser = None
-        for kwargs in attempts:
-            try:
-                browser = playwright.chromium.launch(headless=headless, args=["--disable-blink-features=AutomationControlled"], **kwargs)
-                break
-            except Exception as exc:  # noqa: BLE001 - try the next strategy
-                errors.append(f"{kwargs or 'bundled chromium'}: {exc}")
-        if browser is None:
-            raise SessionError(
-                "could not launch a browser for the McMaster session:\n  " + "\n  ".join(errors)
-            )
-
-        try:
-            desktop = _desktop_user_agent(browser.version)
-            context = browser.new_context(
-                viewport={"width": 1440, "height": 1000},
-                locale="en-US",
-                timezone_id="America/Los_Angeles",
-                user_agent=desktop,
-            )
-            page = context.new_page()
-            response = page.goto(HOME, wait_until="domcontentloaded", timeout=timeout_ms)
-            if response is not None and response.status >= 400:
-                raise SessionError(f"McMaster returned HTTP {response.status} while bootstrapping")
-            page.wait_for_timeout(1200)
-
-            # Wait for the Akamai sensor cookie; the site sets it after its JS runs.
-            deadline = time.time() + wait_for_sensor
-            while time.time() < deadline:
-                names = {c["name"] for c in context.cookies()}
-                if {"_abck", "bid"} <= names:
-                    break
-                page.wait_for_timeout(500)
-
-            page.wait_for_timeout(800)
-            cookies = context.cookies()
-            user_agent = page.evaluate("navigator.userAgent")
-            html = page.content()
-        finally:
-            browser.close()
-
-    names = {c["name"] for c in cookies}
-    if "bid" not in names:
-        raise SessionError(
-            "the browser did not receive McMaster's session cookies — "
-            "the site may be blocking this machine or network"
+        data = _capture(
+            playwright,
+            headless=headless,
+            timeout_ms=timeout_ms,
+            wait_for_sensor=wait_for_sensor,
+            say=say,
         )
-
-    api_version = _detect_version(html, {c["name"]: c["value"] for c in cookies})
-    if not api_version:
-        raise SessionError("could not determine McMaster's API version (``volver`` cookie missing)")
-
-    say(f"session established ({len(cookies)} cookies, api version {api_version})")
-    return SessionData(user_agent=user_agent, cookies=cookies, api_version=api_version)
+        if data is None and headless and _has_display():
+            say("headless browser was blocked; retrying with a visible window")
+            data = _capture(
+                playwright,
+                headless=False,
+                timeout_ms=timeout_ms,
+                wait_for_sensor=wait_for_sensor,
+                say=say,
+            )
+        if data is None:
+            raise SessionError(
+                "McMaster did not hand out a session cookie (the bot check blocked this "
+                "browser). This is usually temporary; retry in a minute, or run "
+                "`mcm --headed auth --refresh` to watch the browser."
+            )
+        return data
