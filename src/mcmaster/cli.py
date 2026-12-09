@@ -27,7 +27,25 @@ console = Console()
 err_console = Console(stderr=True)
 
 #: Spec columns that read well in a compact table, in order of preference.
-PREFERRED_SPECS = ["Thread Size", "Length", "Lg.", "Material", "Finish", "Head Dia.", "Pkg. Qty."]
+#: Identifying dimensions (fastener sizes, bearing bore/OD/width) come first,
+#: then material/finish, then the remaining physical attributes.
+PREFERRED_SPECS = [
+    "Thread Size",
+    "Length",
+    "Lg.",
+    "For Shaft Dia.",
+    "For Housing ID",
+    "Bore",
+    "OD",
+    "Width",
+    "Wd.",
+    "ID",
+    "Dia.",
+    "Material",
+    "Finish",
+    "Head Dia.",
+    "Pkg. Qty.",
+]
 
 
 class State:
@@ -347,21 +365,43 @@ def _parse_filters(filters: Optional[List[str]]) -> Dict[str, str]:
     return parsed
 
 
+def _is_numeric(value: str) -> bool:
+    """True when a spec value looks like a measurement (contains a digit)."""
+    return any(ch.isdigit() for ch in (value or ""))
+
+
 def _spec_columns(listings: List[Listing], limit: int = 4) -> List[str]:
     counts: Dict[str, int] = {}
+    numeric: Dict[str, bool] = {}
     for listing in listings:
         for key, value in listing.specs.items():
             if value:
                 counts[key] = counts.get(key, 0) + 1
+                numeric[key] = numeric.get(key, False) or _is_numeric(value)
 
     ordered: List[str] = []
     for preferred in PREFERRED_SPECS:
         for key in counts:
             if key.lower() == preferred.lower() and key not in ordered:
                 ordered.append(key)
-    for key in sorted(counts, key=lambda k: (-counts[k], k)):
-        if key not in ordered:
-            ordered.append(key)
+
+    def by_frequency(name: str) -> tuple:
+        return (-counts[name], name)
+
+    # After the preferred columns, measurements (numeric values) read better in a
+    # compact table than free-text descriptors, so they go first.
+    ordered.extend(
+        sorted(
+            (key for key in counts if key not in ordered and numeric.get(key, False)),
+            key=by_frequency,
+        )
+    )
+    ordered.extend(
+        sorted(
+            (key for key in counts if key not in ordered and not numeric.get(key, False)),
+            key=by_frequency,
+        )
+    )
     return ordered[:limit]
 
 
