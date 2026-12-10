@@ -31,6 +31,11 @@ whenever it expires or McMaster rejects it. `mcm auth` exists only to inspect or
 If the tool is only in the project venv, use
 `"${MCMASTER_REPO:-$HOME/Code/mcmastercli}/.venv/bin/mcm"` or activate `.venv` first.
 
+The session is more than the four bot-check cookies (`bid`, `ak_bmsc`, `volver`, `cat`): McMaster's
+page JS also sets `trkrvisit`, `cntnrwdth` and `viewporthgt` a moment later, and a session captured
+without them is capped by Akamai (~6 requests) then answered 403. The bundled Playwright bootstrap
+captures them; an alternative bootstrap (e.g. a Qt WebEngine one) must wait a beat for them too.
+
 ## Command reference
 
 ```bash

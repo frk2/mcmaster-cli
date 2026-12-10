@@ -312,6 +312,13 @@ tool calls the same JSON endpoints the app calls:
    every spec column and package price comes through as data rather than parsed HTML.
 4. A `403` from the bot check triggers an automatic session refresh and retry (twice), so a
    session that goes bad mid-run heals itself.
+5. The session is more than the four bot-check cookies (`bid`, `ak_bmsc`, `volver`, `cat`).
+   McMaster's page JavaScript also sets `trkrvisit`, `cntnrwdth` and `viewporthgt` a moment later;
+   a session captured the instant the sensor cookies arrive is missing them, and Akamai caps it at
+   roughly six requests before answering `403`. The bundled Playwright bootstrap waits a beat for
+   them (and drives a 1440×1000 viewport, which the width/height cookies record). An alternative
+   bootstrap — e.g. a Qt WebEngine one — must do the same or it will see intermittent "bot check
+   refused" failures.
 
 A search makes two requests for a narrow query, and up to four for a broad one (category, family,
 grid); an item makes two or three; each CAD file is one download.
