@@ -23,6 +23,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from . import models
 from ._parse import (
+    SearchAnswer,
     absolutise,
     build_filter_index,
     find_tables,
@@ -287,7 +288,28 @@ class McMaster:
             )
 
         if not answer.result_id:
-            raise NoResults(query)
+            # McMaster read the query as specs rather than a term (``-1`` id);
+            # ``Unions.Results`` carries the real searches it would offer.
+            if answer.unions:
+                first = answer.unions[0]
+                # Fold the first ambiguous reading in as a best guess, so a query
+                # like "608" actually narrows to the 608 bearing trade number.
+                specs = list(first["specs"])
+                for group in first["ambiguous_specs"]:
+                    if group and group[0].get("value_id") is not None:
+                        specs.append(group[0])
+                        break
+                answer = SearchAnswer(
+                    kind="term",
+                    result_id=first["result_id"],
+                    name=first["name"] or None,
+                    specs=specs,
+                )
+            else:
+                readings = _describe_specs(answer.specs, answer.ambiguous_specs)
+                if readings:
+                    raise NoResults(query, f"McMaster reads {query!r} as {readings}")
+                raise NoResults(query)
 
         # Specs McMaster already parsed out of the query ("M6 × 40 mm") narrow the
         # grid server-side; we only need their underlying value IDs.
@@ -722,6 +744,23 @@ def _column_matches(name: str, column: str) -> bool:
     if not column:
         return False
     return name == column or name.startswith(column + ",") or name.startswith(column + " ")
+
+
+def _describe_specs(
+    specs: List[Dict[str, Any]],
+    ambiguous_specs: List[List[Dict[str, Any]]],
+) -> str:
+    """Human description of the specs McMaster parsed out of a query."""
+    parts: List[str] = []
+    for spec in specs:
+        parts.append(f"{spec['attribute']} {spec['value']}")
+    for group in ambiguous_specs:
+        by_attribute: Dict[str, List[str]] = {}
+        for spec in group:
+            by_attribute.setdefault(spec.get("attribute", ""), []).append(spec.get("value", ""))
+        for attribute, values in by_attribute.items():
+            parts.append(f"{attribute} ({', '.join(values)})")
+    return "; ".join(part for part in parts if part)
 
 
 def _value_matches(value: str, wanted: str) -> bool:

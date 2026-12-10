@@ -108,6 +108,28 @@ def test_parse_search_answer_ignores_unknown_entries():
     assert answer.result_id is None
 
 
+def test_parse_search_answer_maps_negative_id_to_unions(spec_608_payload):
+    """A query read as a spec answers ``SearchResultId: -1``; never use that id."""
+    answer = parse_search_answer(spec_608_payload)
+    assert answer.kind == "term"
+    assert answer.result_id is None
+    assert answer.unions
+    bearings = answer.unions[0]
+    assert bearings["name"] == "bearings"
+    assert bearings["result_id"] > 0
+    # 608 -> bearing trade number readings (flat list, wrapped into one group)
+    assert bearings["ambiguous_specs"][0][0]["value"] == "608"
+
+
+def test_parse_search_answer_union_carries_unambiguous_specs(spec_6061_payload):
+    answer = parse_search_answer(spec_6061_payload)
+    assert answer.result_id is None
+    assert [u["name"] for u in answer.unions] == ["shafts", "materials"]
+    shafts = answer.unions[0]
+    assert shafts["specs"][0]["attribute"] == "material"
+    assert shafts["specs"][0]["value"] == "6061 aluminum"
+
+
 def test_build_filter_index_maps_values_to_entities():
     payload = {
         "ChldWebParts": [

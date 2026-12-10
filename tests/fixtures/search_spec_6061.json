@@ -1,0 +1,100 @@
+[
+ {
+  "Type": "Term",
+  "Response": {
+   "SearchResultId": -1,
+   "PageCount": 0,
+   "SearchResultName": "",
+   "SpecsUnambiguous": [],
+   "SpecsAmbiguous": [],
+   "IISpecsUnambiguous": [
+    {
+     "AttributeId": 10000000007257,
+     "ValueId": 10000001512136,
+     "Attribute": "material",
+     "Value": "6061 aluminum"
+    }
+   ],
+   "IISpecsAmbiguous": [],
+   "HasIntermediatePage": false,
+   "Unions": {
+    "Covering": "",
+    "AllIntermediatePages": false,
+    "Results": [
+     {
+      "SearchResultId": 2057766460678.0,
+      "SearchResultName": "shafts",
+      "SpecsUnambiguous": [],
+      "SpecsAmbiguous": [],
+      "IISpecsUnambiguous": [
+       {
+        "AttributeId": 10000000007257,
+        "ValueId": 10000001512136,
+        "Attribute": "material",
+        "Value": "6061 aluminum"
+       }
+      ],
+      "IISpecsAmbiguous": [],
+      "HasIntermediatePage": false
+     },
+     {
+      "SearchResultId": 9994236326306.0,
+      "SearchResultName": "materials",
+      "SpecsUnambiguous": [],
+      "SpecsAmbiguous": [],
+      "IISpecsUnambiguous": [
+       {
+        "AttributeId": 10000000007257,
+        "ValueId": 10000001512136,
+        "Attribute": "material",
+        "Value": "6061 aluminum"
+       }
+      ],
+      "IISpecsAmbiguous": [],
+      "HasIntermediatePage": false
+     }
+    ]
+   },
+   "FoundBy": [
+    "ssa"
+   ],
+   "Metadata": {
+    "IsHandCrafted": false,
+    "Enabled": [
+     "e2e",
+     "infer",
+     "ssa",
+     "token",
+     "prodfam",
+     "spec",
+     "llm"
+    ],
+    "EnabledNo": [],
+    "ProdFam": null,
+    "EndToEnd": null,
+    "Llm": {
+     "OriginalSearchArgument": null,
+     "RephrasedSearchArgument": null,
+     "Trans": null,
+     "SolutionType": null,
+     "FailureReason": null
+    },
+    "Elastic": {
+     "ModelCode": "7",
+     "MatchesCount": 2,
+     "CreationMethods": [
+      "Offline Translation",
+      "Offline Translation"
+     ]
+    },
+    "Times(ms)": {
+     "LlmPrevSrch": 0,
+     "Total": 3
+    },
+    "TaggedComponents": []
+   },
+   "IsClientSideRendered": true
+  },
+  "ElapsedTime": 3
+ }
+]

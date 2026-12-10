@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 
 class McMasterError(Exception):
     """Base class for every error raised by this package."""
@@ -30,8 +32,8 @@ class NotFound(McMasterError):
 class NoResults(McMasterError):
     """The query returned no product table."""
 
-    def __init__(self, query: str) -> None:
-        super().__init__(f"no results for {query!r}")
+    def __init__(self, query: str, message: Optional[str] = None) -> None:
+        super().__init__(message if message is not None else f"no results for {query!r}")
         self.query = query
 
 

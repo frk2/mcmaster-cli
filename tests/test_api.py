@@ -303,6 +303,51 @@ def test_fetch_table_stops_on_direct_grid(table_payload):
     assert find_tables(payload)
 
 
+def test_search_spec_query_uses_union_not_negative_id(spec_608_payload, table_payload):
+    """A ``-1`` answer must search the union's real id, never request ``-1``."""
+    from mcmaster import McMaster
+    from mcmaster._parse import parse_search_answer
+
+    client = McMaster.__new__(McMaster)
+    client._items = {}
+    client._search_answer = lambda q: parse_search_answer(spec_608_payload)
+
+    fetch_calls = []
+
+    def fake_fetch(result_id, search_name, family=None, spec_entities=None):
+        fetch_calls.append((result_id, spec_entities))
+        return table_payload, None, [], False
+
+    client._fetch_table = fake_fetch  # type: ignore[method-assign]
+
+    results = client.search("608")
+
+    assert len(fetch_calls) == 1
+    result_id, spec_entities = fetch_calls[0]
+    assert result_id > 0, "must never request ContentWebPart with a non-positive id"
+    assert spec_entities == ["10000002135652"], "608 should narrow to the 608 bearing trade number"
+    assert results.search_name == "bearings"
+
+
+def test_search_spec_only_query_raises_helpful_noresults():
+    from mcmaster import McMaster
+    from mcmaster._parse import SearchAnswer
+    from mcmaster.errors import NoResults
+
+    client = McMaster.__new__(McMaster)
+    client._items = {}
+    client._search_answer = lambda q: SearchAnswer(
+        kind="term",
+        result_id=None,
+        specs=[{"attribute": "bearing trade number", "value": "608", "attribute_id": 1, "value_id": 1}],
+    )
+
+    with pytest.raises(NoResults) as exc:
+        client.search("608")
+    assert "bearing trade number" in str(exc.value)
+    assert "608" in str(exc.value)
+
+
 def test_item_helpers():
     item = models.Item(
         part_number="91290A115",

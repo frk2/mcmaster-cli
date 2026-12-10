@@ -32,6 +32,18 @@ def word_search_payload():
     return json.loads((FIXTURES / "search_words.json").read_text())
 
 
+@pytest.fixture(scope="session")
+def spec_608_payload():
+    """McMaster's ``-1`` answer for ``608`` (a bearing trade number)."""
+    return json.loads((FIXTURES / "search_spec_608.json").read_text())
+
+
+@pytest.fixture(scope="session")
+def spec_6061_payload():
+    """McMaster's ``-1`` answer for ``6061`` (a material)."""
+    return json.loads((FIXTURES / "search_spec_6061.json").read_text())
+
+
 def cell(*value_ids: int, part_number: str = "") -> dict:
     return {
         "ValueMetadataIds": [str(v) for v in value_ids],

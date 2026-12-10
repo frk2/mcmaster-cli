@@ -103,6 +103,9 @@ class SearchAnswer:
     discontinued: bool = False
     specs: List[Dict[str, Any]] = field(default_factory=list)  #: unambiguous II specs
     ambiguous_specs: List[List[Dict[str, Any]]] = field(default_factory=list)
+    #: Real search results when McMaster read the query as specs (``-1`` id).
+    #: Each entry is ``{result_id, name, specs, ambiguous_specs}``.
+    unions: List[Dict[str, Any]] = field(default_factory=list)
 
 
 def _parse_spec(entry: Dict[str, Any]) -> Dict[str, Any]:
@@ -115,12 +118,31 @@ def _parse_spec(entry: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _parse_union(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """Normalise one ``Unions.Results`` entry into a usable search target."""
+    return {
+        "result_id": int(entry.get("SearchResultId")),
+        "name": (entry.get("SearchResultName") or "").strip(),
+        "specs": [_parse_spec(s) for s in (entry.get("IISpecsUnambiguous") or [])],
+        # Union results list their alternatives flat, not grouped like the top
+        # level, so wrap them in a single group.
+        "ambiguous_specs": [
+            [_parse_spec(s) for s in (entry.get("IISpecsAmbiguous") or [])]
+        ],
+    }
+
+
 def parse_search_answer(payload: Any) -> SearchAnswer:
     """Interpret ``WebSrchEng.aspx`` (a list of candidate interpretations).
 
     The engine also parses specs out of the query ("M6 × 40 mm" → thread size,
     length) and returns them in ``IISpecsUnambiguous`` / ``IISpecsAmbiguous``;
     we surface those so the caller can filter server-side.
+
+    When McMaster reads the query as a *spec* rather than a search term, it
+    answers ``SearchResultId: -1``; that id is not a valid ``ContentWebPart``
+    search, so it is mapped to ``None`` here and the real searches are kept in
+    :attr:`SearchAnswer.unions` from ``Unions.Results``.
     """
     if isinstance(payload, dict):
         payload = [payload]
@@ -140,20 +162,30 @@ def parse_search_answer(payload: Any) -> SearchAnswer:
                     discontinued=bool(response.get("DiscontinuedInd")),
                 )
         if kind == "Term":
-            result_id = response.get("SearchResultId")
+            raw_id = response.get("SearchResultId")
             name = response.get("SearchResultName")
             page_count = response.get("PageCount")
-            if result_id:
+            specs = [_parse_spec(s) for s in (response.get("IISpecsUnambiguous") or [])]
+            ambiguous = [
+                [_parse_spec(s) for s in group]
+                for group in (response.get("IISpecsAmbiguous") or [])
+            ]
+            unions = [
+                _parse_union(u)
+                for u in ((response.get("Unions") or {}).get("Results") or [])
+                if u.get("SearchResultId") is not None
+            ]
+            # ``-1`` (and anything non-positive) is a spec reading, not a term.
+            result_id = int(raw_id) if raw_id is not None and int(raw_id) > 0 else None
+            if result_id is not None or unions or specs or ambiguous:
                 return SearchAnswer(
                     kind="term",
-                    result_id=int(result_id),
-                    name=name,
+                    result_id=result_id,
+                    name=name or None,
                     page_count=int(page_count or 0),
-                    specs=[_parse_spec(s) for s in (response.get("IISpecsUnambiguous") or [])],
-                    ambiguous_specs=[
-                        [_parse_spec(s) for s in group]
-                        for group in (response.get("IISpecsAmbiguous") or [])
-                    ],
+                    specs=specs,
+                    ambiguous_specs=ambiguous,
+                    unions=unions,
                 )
     return SearchAnswer()
 

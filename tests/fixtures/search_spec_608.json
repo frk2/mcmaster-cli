@@ -1,0 +1,149 @@
+[
+ {
+  "Type": "Term",
+  "Response": {
+   "SearchResultId": -1,
+   "PageCount": 0,
+   "SearchResultName": "",
+   "SpecsUnambiguous": [],
+   "SpecsAmbiguous": [],
+   "IISpecsUnambiguous": [],
+   "IISpecsAmbiguous": [
+    [
+     {
+      "AttributeId": 10000002076028,
+      "ValueId": 10000002135652,
+      "Attribute": "bearing trade number",
+      "Value": "608"
+     },
+     {
+      "AttributeId": 10000002076028,
+      "ValueId": 10000002150840,
+      "Attribute": "bearing trade number",
+      "Value": "608-2rs"
+     },
+     {
+      "AttributeId": 10000002076028,
+      "ValueId": 10000002093217,
+      "Attribute": "bearing trade number",
+      "Value": "608-2z"
+     },
+     {
+      "AttributeId": 10000002074898,
+      "ValueId": 10000002095504,
+      "Attribute": "manufacturer model number",
+      "Value": "608"
+     }
+    ]
+   ],
+   "HasIntermediatePage": false,
+   "Unions": {
+    "Covering": "",
+    "AllIntermediatePages": false,
+    "Results": [
+     {
+      "SearchResultId": 935780893697.0,
+      "SearchResultName": "bearings",
+      "SpecsUnambiguous": [],
+      "SpecsAmbiguous": [],
+      "IISpecsUnambiguous": [],
+      "IISpecsAmbiguous": [
+       {
+        "AttributeId": 10000002076028,
+        "ValueId": 10000002135652,
+        "Attribute": "bearing trade number",
+        "Value": "608"
+       },
+       {
+        "AttributeId": 10000002076028,
+        "ValueId": 10000002150840,
+        "Attribute": "bearing trade number",
+        "Value": "608-2rs"
+       },
+       {
+        "AttributeId": 10000002076028,
+        "ValueId": 10000002093217,
+        "Attribute": "bearing trade number",
+        "Value": "608-2z"
+       }
+      ],
+      "HasIntermediatePage": false
+     },
+     {
+      "SearchResultId": 681742819075.0,
+      "SearchResultName": "sealants",
+      "SpecsUnambiguous": [],
+      "SpecsAmbiguous": [],
+      "IISpecsUnambiguous": [
+       {
+        "AttributeId": 10000002074898,
+        "ValueId": 10000002095504,
+        "Attribute": "manufacturer model number",
+        "Value": "608"
+       }
+      ],
+      "IISpecsAmbiguous": [],
+      "HasIntermediatePage": false
+     },
+     {
+      "SearchResultId": 5225163669291.0,
+      "SearchResultName": "adhesives",
+      "SpecsUnambiguous": [],
+      "SpecsAmbiguous": [],
+      "IISpecsUnambiguous": [
+       {
+        "AttributeId": 10000002074898,
+        "ValueId": 10000002095504,
+        "Attribute": "manufacturer model number",
+        "Value": "608"
+       }
+      ],
+      "IISpecsAmbiguous": [],
+      "HasIntermediatePage": false
+     }
+    ]
+   },
+   "FoundBy": [
+    "ssa"
+   ],
+   "Metadata": {
+    "IsHandCrafted": false,
+    "Enabled": [
+     "e2e",
+     "infer",
+     "ssa",
+     "token",
+     "prodfam",
+     "spec",
+     "llm"
+    ],
+    "EnabledNo": [],
+    "ProdFam": null,
+    "EndToEnd": null,
+    "Llm": {
+     "OriginalSearchArgument": null,
+     "RephrasedSearchArgument": null,
+     "Trans": null,
+     "SolutionType": null,
+     "FailureReason": null
+    },
+    "Elastic": {
+     "ModelCode": "7",
+     "MatchesCount": 3,
+     "CreationMethods": [
+      "Offline Translation",
+      "Offline Translation",
+      "Offline Translation"
+     ]
+    },
+    "Times(ms)": {
+     "LlmPrevSrch": 0,
+     "Total": 3
+    },
+    "TaggedComponents": []
+   },
+   "IsClientSideRendered": true
+  },
+  "ElapsedTime": 4
+ }
+]
